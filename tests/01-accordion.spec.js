@@ -1,41 +1,29 @@
-const { test } = require("@playwright/test");
-const launchPage = require("../utils/helpers");
-const percySnapshot = require("@percy/playwright");
+const { test, expect } = require("@playwright/test");
+const { launchPage, snap, clickIfVisible, notTriggered, DESKTOP, MOBILE } = require("../utils/helpers");
 
 const url = "https://www.baxfendyhcp.com/mechanism-of-action";
 
-async function clickIfVisible(locator, label) {
-  for (let index = 0; index < await locator.count(); index += 1) {
-    const target = locator.nth(index);
-    if (!(await target.isVisible().catch(() => false))) continue;
+// Verified on the live site: one toggle, and the ISI root gets the "expand" class when opened.
+const isiToggle = (page) => page.locator("a.cmp-highlightinfov2__button");
+const isiRoot = (page) => page.locator(".cmp-highlightinfov2");
 
+for (const device of [{ name: "desktop", ...DESKTOP }, { name: "mobile", ...MOBILE }]) {
+  test(`Accordion - ${device.name}`, async () => {
+    const { browser, page } = await launchPage(url, { viewport: device.viewport });
     try {
-      await target.click();
-      console.log(`${label}: clicked.`);
-      return true;
-    } catch (error) {
-      console.log(`${label}: click failed; continuing (${error.message}).`);
-      return false;
+      await snap(page, "Baxfendy - Accordion Collapsed", device);
+
+      const clicked = await clickIfVisible(isiToggle(page), "ISI toggle");
+      let suffix = "";
+      if (clicked) {
+        await expect(isiRoot(page)).toHaveClass(/\bexpand\b/);
+      } else {
+        if (!notTriggered(test, "ISI toggle was not clicked")) return;
+        suffix = " (not triggered)";
+      }
+      await snap(page, `Baxfendy - Accordion Expanded${suffix}`, device);
+    } finally {
+      await browser.close();
     }
-  }
-
-  console.log(`${label}: not found or not visible; continuing.`);
-  return false;
+  });
 }
-
-test("Baxfendy - accordion visual snapshots", async () => {
-  const { browser, page } = await launchPage(url);
-
-  try {
-    await percySnapshot(page, "Baxfendy - Accordion Collapsed");
-
-    await clickIfVisible(
-      page.locator("a.cmp-highlightinfov2__button").last(),
-      "IMPORTANT SAFETY INFORMATION expand toggle"
-    );
-    await page.waitForTimeout(600);
-    await percySnapshot(page, "Baxfendy - Accordion Expanded");
-  } finally {
-    await browser.close();
-  }
-});

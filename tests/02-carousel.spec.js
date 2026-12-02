@@ -1,61 +1,38 @@
-const { test } = require("@playwright/test");
-const launchPage = require("../utils/helpers");
-const percySnapshot = require("@percy/playwright");
+const { test, expect } = require("@playwright/test");
+const { launchPage, snap, clickIfVisible, notTriggered, DESKTOP, MOBILE } = require("../utils/helpers");
 
-const url = "https://www.baxfendyhcp.com/";
+// Verified on the live site: the only carousel is the "orbit slider" on /mechanism-of-action
+// (the home page has none). It has 3 slides, does not autoplay, and "next" is the right button.
+const url = "https://www.baxfendyhcp.com/mechanism-of-action";
 
-async function clickNext(page, slideNumber) {
-  const selectors = [
-    'button[aria-label*="next" i]',
-    'a[aria-label*="next" i]',
-    'button[title*="next" i]',
-    ".slick-next",
-    ".swiper-button-next",
-    ".carousel-control-next",
-    '[data-slide="next"]',
-    '[class*="carousel" i] button[class*="next" i]',
-  ];
+const slider = (page) => page.locator(".orbit-slider");
+const nextButton = (page) => page.locator(".orbit-slider button.control-btn.right");
+const activeSlide = (page) => page.locator(".orbit-slider .orbit-item.active");
 
-  for (const selector of selectors) {
-    const locator = page.locator(selector);
-    for (let index = 0; index < await locator.count(); index += 1) {
-      const target = locator.nth(index);
-      if (!(await target.isVisible().catch(() => false))) continue;
+for (const device of [{ name: "desktop", ...DESKTOP }, { name: "mobile", ...MOBILE }]) {
+  test(`Carousel - ${device.name}`, async () => {
+    const { browser, page } = await launchPage(url, { viewport: device.viewport });
+    try {
+      await slider(page).scrollIntoViewIfNeeded();
+      await expect(activeSlide(page)).toBeVisible();
+      await snap(page, "Baxfendy - Carousel Slide 1", device);
 
-      try {
-        await target.click();
-        console.log(`Carousel: advanced to Slide ${slideNumber}.`);
-        return true;
-      } catch (error) {
-        console.log(`Carousel: next control failed (${error.message}); trying another selector.`);
+      for (const slideNumber of [2, 3]) {
+        const previousText = await activeSlide(page).innerText();
+        const clicked = await clickIfVisible(nextButton(page), `Carousel next (slide ${slideNumber})`);
+        if (clicked) {
+          // Wait until the active slide really changed instead of using a fixed delay.
+          await expect(activeSlide(page)).not.toHaveText(previousText);
+          await snap(page, `Baxfendy - Carousel Slide ${slideNumber}`, device);
+        } else {
+          if (!notTriggered(test, `Carousel next button not clicked for slide ${slideNumber}`)) return;
+          // Only snapshot once: a second "(not triggered)" shot would duplicate the first one.
+          await snap(page, `Baxfendy - Carousel Slide ${slideNumber} (not triggered)`, device);
+          break;
+        }
       }
+    } finally {
+      await browser.close();
     }
-  }
-
-  console.log(`Carousel: no visible next control for Slide ${slideNumber}; continuing.`);
-  return false;
+  });
 }
-
-test("Baxfendy - carousel visual snapshots", async () => {
-  const { browser, page } = await launchPage(url);
-
-  try {
-    await percySnapshot(page, "Baxfendy - Carousel Slide 1");
-
-    const slide2Advanced = await clickNext(page, 2);
-    if (!slide2Advanced) {
-      console.log("Carousel: capturing Slide 2 as an unchanged fallback because no live next control was found.");
-    }
-    await page.waitForTimeout(800);
-    await percySnapshot(page, "Baxfendy - Carousel Slide 2");
-
-    const slide3Advanced = slide2Advanced && await clickNext(page, 3);
-    if (!slide3Advanced) {
-      console.log("Carousel: capturing Slide 3 as an unchanged fallback because the next slide was unavailable.");
-    }
-    await page.waitForTimeout(800);
-    await percySnapshot(page, "Baxfendy - Carousel Slide 3");
-  } finally {
-    await browser.close();
-  }
-});

@@ -1,136 +1,106 @@
 # Baxfendy Playwright + Percy Visual Testing
 
-Captures visual snapshots of the Baxfendy healthcare professional site at [baxfendyhcp.com](https://www.baxfendyhcp.com/) with Playwright and compares them in Percy across responsive widths (375, 412, 768, 1280 and 1440px), matching the supplied Figma frames.
+Captures Percy visual snapshots of [baxfendyhcp.com](https://www.baxfendyhcp.com/) with Playwright. Desktop snapshots are taken at 1280px and mobile snapshots at 375px, matching the Figma frames.
 
 ## Project Structure
 
 ```text
 .
-├── .github/workflows/percy.yml   # GitHub Actions CI workflow
-├── .percy.yml                    # Percy v2 config (widths, minHeight, discovery)
-├── playwright.config.js          # @playwright/test config (headless Chromium)
-├── package.json                  # Dependencies and npm scripts
-├── tests/
-│   ├── 01-accordion.spec.js
-│   ├── 02-carousel.spec.js
-│   ├── 03-animations.spec.js
-│   ├── 04-popups.spec.js
-│   ├── 05-nav-and-tabs.spec.js
-│   └── 06-language.spec.js
-└── utils/helpers.js              # Launches Chromium, accepts the cookie banner
+├── .github/workflows/percy.yml   # GitHub Actions CI
+├── .env.example                  # Placeholder values only; copy to .env (git-ignored)
+├── .percy.yml                    # Percy v2 config (default widths [375, 1280])
+├── playwright.config.js          # Runner config (timeouts, reporter)
+├── tests/                        # 01-accordion ... 06-language specs
+└── utils/helpers.js              # Browser launch, viewports, snap(), shared helpers
 ```
 
-- `.percy.yml`: `version: 2`, `snapshot.widths: [375, 412, 768, 1280, 1440]` (375 iOS mobile, 412 Android mobile, 768 tablet, 1280 laptop, 1440 desktop), `snapshot.minHeight: 1024`, `discovery.networkIdleTimeout: 750`.
-- `utils/helpers.js` launches headless Chromium, opens the URL and clicks “Accept All” when it appears.
-- Specs call `percySnapshot(page, "<name>")` with no width override, so every snapshot inherits `snapshot.widths` from `.percy.yml`.
+## Setup (Windows Command Prompt first)
 
-Some scenarios depend on controls being available on the target page. The carousel and language specs always emit their snapshot names, but log when a control or locale change is missing and capture an unchanged fallback instead. Confirm the site exposes those states before treating them as true interaction coverage.
-
-## Setup
-
-```sh
-git clone <your-repo-url>
-cd <your-repo-folder>
-npm install            # or: npm ci
+```bat
+git clone https://github.com/jpgenari/percy-playwright-poc.git
+cd percy-playwright-poc
+npm install
 npx playwright install chromium
 ```
 
-Requires Node.js 20 or later. Create a Percy project and copy its project token from Percy Project Settings. Never commit the token or put it in source files.
+Requires Node.js 20 or later.
 
-## Running Visual Tests
+## Run
 
-Set `PERCY_TOKEN` in the terminal session used to launch the tests.
+Windows Command Prompt:
 
-macOS or Linux:
-
-```sh
-export PERCY_TOKEN="your-percy-project-token"
-npm run test:percy
+```bat
+set PERCY_TOKEN=your-percy-project-token
+set NODE_EXTRA_CA_CERTS=C:\path\to\corporate-root-cert.pem
+npx percy exec -- npx playwright test
 ```
 
-Windows PowerShell:
+PowerShell: `$env:PERCY_TOKEN = "..."` and `$env:NODE_EXTRA_CA_CERTS = "..."`. macOS/Linux: `export PERCY_TOKEN=...`.
 
-```powershell
-$env:PERCY_TOKEN = "your-percy-project-token"
-npm run test:percy
-```
+`NODE_EXTRA_CA_CERTS` is only needed behind a corporate proxy that re-signs HTTPS traffic. Never put a real token in any file; `.env.example` only holds placeholders.
 
-| Command | Purpose |
+Other commands: `npm run test:percy` (same as above), `npm run test:percy:single` (accordion only), `npm test` (no Percy, snapshots skipped), `npm run lint`.
+
+### STRICT and HEADED
+
+| Variable | Effect |
 | --- | --- |
-| `npm run test:percy` | Runs all specs through Percy (`percy exec -- playwright test`) |
-| `npm run test:percy:single` | Runs only `tests/01-accordion.spec.js` through Percy |
-| `npm test` | Runs Playwright without Percy (snapshots are skipped) |
-| `npm run lint` | Syntax-checks all JavaScript files |
+| `STRICT` (default on) | If an interaction a snapshot depends on did not happen (control missing, popup never appeared), the test is **skipped** with a reason. Nothing is snapshotted, so a Percy build never contains a state that was not really reached. |
+| `STRICT=0` | Takes the snapshot anyway with ` (not triggered)` added to its name, so it is easy to spot. |
+| `HEADED=1` | Shows the browser window, useful for debugging. |
 
-To run another spec: `npx percy exec -- npx playwright test tests/02-carousel.spec.js`. The Percy CLI prints the build URL after a successful run.
+Windows: `set STRICT=0` / `set HEADED=1` before the command.
+
+## Viewports and widths
+
+Tests launch their **own** browser, so viewport and device settings in `playwright.config.js` do **not** apply. Everything is in `utils/helpers.js`:
+
+- `DESKTOP` = 1280x800, snapshot width `[1280]`; `MOBILE` = 375x812, snapshot width `[375]`.
+- `launchPage(url, { viewport, locale })` creates the page (default 1280x800, `en-GB`).
+- `snap(page, name, { widths })` takes the Percy snapshot with a shared `percyCSS` that hides the cookie banner and disables animations and transitions.
+
+Each flow runs once per viewport, so mobile-only controls (the "Open main menu" button) are only used in mobile tests.
+
+## What the site actually has (verified at 1280x800 and 375x812)
+
+| Area | Finding | How the specs handle it |
+| --- | --- | --- |
+| Cookie banner | "Accept All" button on the main frame (not an iframe) | Accepted in `launchPage` |
+| Safety information | One toggle, `a.cmp-highlightinfov2__button`; opening adds the `expand` class | Waits for `expand` before the Expanded snapshot |
+| Carousel | Only on `/mechanism-of-action` (the "orbit slider", 3 slides, no autoplay); none on the home page | Waits for the active slide text to change after each "next" |
+| Request A Rep | A plain link to `/request-a-rep`; it **navigates**, no popup | Snapshot is named "Request A Rep Page" |
+| Timed popup | None appeared within 25 s on `/` or `/mechanism-of-action` | Skipped in strict mode; set `TIMED_POPUP_URL` in `04-popups.spec.js` |
+| EXPLORE BAXFENDY | Dropdown (EFFICACY, SAFETY, DOSING) shows on hover only | Hover without clicking, then add the site's `hover-effect` class, because Percy does not keep `:hover` |
+| Mobile menu | "Open main menu" button; menu gets the `open` class | Mobile test only |
+| Tabs | No `[role="tab"]` anywhere | Tabs test skipped until `TABS_URL` is set in `05-nav-and-tabs.spec.js` |
+| Language switcher | None; no hreflang alternates | Locales are tested by URL via `LOCALE_URLS` |
+
+## Adding pages and locale URLs
+
+- **Locales:** add entries to `LOCALE_URLS` at the top of `tests/06-language.spec.js`, for example `{ name: "es-US", url: "https://..." }`. Only add URLs that exist. Each entry is snapshotted as `Baxfendy - Home - <name>` on desktop and mobile.
+- **New pages:** copy a spec, change `url`, keep the `for (const device of [DESKTOP, MOBILE])` loop, and call `snap(page, "<unique name>", device)`.
+- **Widths:** to add more widths for a flow, pass them in `snap`'s `widths` (up to 10 per snapshot), for example `{ widths: [375, 412, 1280] }`.
+
+## Snapshot names must stay the same
+
+Percy matches snapshots to baselines (and to Figma frames) by **exact name and width**. Do not rename snapshots between runs.
+
+| Spec | Snapshot names (width) |
+| --- | --- |
+| `01-accordion` | `Baxfendy - Accordion Collapsed`, `Baxfendy - Accordion Expanded` (1280 and 375) |
+| `02-carousel` | `Baxfendy - Carousel Slide 1`, `... Slide 2`, `... Slide 3` (1280 and 375) |
+| `03-animations` | `Baxfendy - MOA Full Animations` (1280 and 375) |
+| `04-popups` | `Baxfendy - Request A Rep Page` (1280 and 375); `Baxfendy - Timed Popup` (only when a popup appears) |
+| `05-nav-and-tabs` | `Baxfendy - Navigation Menu Open` (1280 hover dropdown; 375 open menu); `Baxfendy - Tab 1 Active`, `Tab 2 Active` (only once `TABS_URL` is set) |
+| `06-language` | `Baxfendy - Home - <name>` per `LOCALE_URLS` entry (1280 and 375) |
+
+The previous names `Baxfendy - Manual Click Popup` and `Baxfendy - Language Default/Switched` are no longer produced: the "popup" was really a page navigation and there is no language switcher, so those snapshots only ever showed the unchanged page. Existing Percy baselines for them will show as removed.
 
 ## CI: GitHub Actions
 
-`.github/workflows/percy.yml` runs on pushes to `main`, pull requests and manual dispatch. It installs Node 20, runs `npm ci` and `npx playwright install --with-deps chromium`, then `npm run test:percy`.
+`.github/workflows/percy.yml` installs Node 20, runs `npm ci` and `npx playwright install --with-deps chromium`, then `npm run test:percy` with `PERCY_TOKEN` from the repository secret. Add the secret under **Settings, Secrets and variables, Actions, New repository secret** named `PERCY_TOKEN`.
 
-1. Push the repository to GitHub.
-2. Go to **Settings → Secrets and variables → Actions → New repository secret**.
-3. Add a secret named `PERCY_TOKEN` with your Percy project token.
-4. Push a commit or open a pull request, or use **Actions → Percy Visual Tests → Run workflow**.
+## Visual review and Figma comparison
 
-## Adding More Widths & Real iOS / Android Devices
-
-### Edit widths in one place
-
-Widths live only in `.percy.yml`; no test script needs to change. Percy allows up to 10 widths per snapshot:
-
-```yaml
-snapshot:
-  widths: [375, 390, 412, 768, 1280, 1440, 1920]   # added 390 (iPhone 14/15) and 1920 (Full HD)
-```
-
-Each width renders every snapshot once, so more widths means more snapshots in the build.
-
-### Real iOS (Safari) and Android (Chrome) browsers
-
-Percy renders the captured DOM in its own browsers. To add real mobile browsers, open **Percy Project Settings → Browsers / Mobile Devices** and enable iOS (Safari) and Android (Chrome) devices. Availability depends on your Percy plan, and the labels may change, so follow the current dashboard. No code change is needed; snapshots are then rendered on those browsers at the configured widths.
-
-### Optional: Playwright device emulation
-
-The DOM Percy receives is captured in Chromium, so if your site serves different markup to mobile user agents, emulate a device in `utils/helpers.js`:
-
-```js
-const { chromium, devices } = require("playwright");
-
-// inside launchPage(url)
-const context = await browser.newContext({ ...devices["iPhone 14"] }); // or devices["Pixel 7"]
-const page = await context.newPage();
-```
-
-Keep this off unless you need user-agent-specific layouts. Percy still renders at the widths in `.percy.yml`, and a mobile-emulated capture would apply to every spec that uses the helper.
-
-## Visual Review & Figma Comparison Workflow
-
-Reviews happen in two steps.
-
-### Step 1: Baseline regression comparison (manual / CI runs)
-
-Running `npm run test:percy`, locally or via GitHub Actions, sends a build to Percy. Percy compares it with the latest **Approved** build on the same branch (the baseline) across all configured widths and mobile browsers, and flags unintended regressions. Review and approve the diffs in Percy; the approved build becomes the next baseline.
-
-### Step 2: Design-vs-code comparison (Figma)
-
-Use this to validate the live site against design mockups. See the [official BrowserStack Percy Figma configuration guide](https://www.browserstack.com/docs/percy/visual-testing-workflows/figma/configuration).
-
-1. In Figma, install the Percy for Figma plugin and open the file containing the approved designs. Authenticate with a Percy Full-Access Token. Treat it as a secret; do not commit it.
-2. Upload the frames to the Percy project used here. Frame widths must match your configured widths (for example `1280px`, `375px`, `412px`), and frame names must exactly match the snapshot names in the table below.
-3. Use **Compare with Figma** with a single-frame selection URL (the one containing `?node-id=...`) rather than a whole file or page. This avoids Figma API rate limits.
-4. Approve the uploaded Figma build in Percy so it can be used as the baseline.
-5. Run `npm run test:percy` (or let CI run it) and compare the live Playwright build side-by-side with the approved Figma baseline.
-
-Percy pairs Figma frames with live snapshots using **exact snapshot name matches** at each matching width. Keep Figma frame names identical to the names below.
-
-| Spec | Target URL | Exact Percy snapshot names |
-| --- | --- | --- |
-| `tests/01-accordion.spec.js` | [https://www.baxfendyhcp.com/mechanism-of-action](https://www.baxfendyhcp.com/mechanism-of-action) | `Baxfendy - Accordion Collapsed`<br>`Baxfendy - Accordion Expanded` |
-| `tests/02-carousel.spec.js` | [https://www.baxfendyhcp.com/](https://www.baxfendyhcp.com/) | `Baxfendy - Carousel Slide 1`<br>`Baxfendy - Carousel Slide 2`<br>`Baxfendy - Carousel Slide 3` |
-| `tests/03-animations.spec.js` | [https://www.baxfendyhcp.com/mechanism-of-action](https://www.baxfendyhcp.com/mechanism-of-action) | `Baxfendy - MOA Full Animations` |
-| `tests/04-popups.spec.js` | [https://www.baxfendyhcp.com/mechanism-of-action](https://www.baxfendyhcp.com/mechanism-of-action) | `Baxfendy - Manual Click Popup`<br>`Baxfendy - Timed Popup` |
-| `tests/05-nav-and-tabs.spec.js` | [https://www.baxfendyhcp.com/mechanism-of-action](https://www.baxfendyhcp.com/mechanism-of-action) | `Baxfendy - Navigation Menu Open`<br>`Baxfendy - Tab 1 Active`<br>`Baxfendy - Tab 2 Active` |
-| `tests/06-language.spec.js` | [https://www.baxfendyhcp.com/](https://www.baxfendyhcp.com/) | `Baxfendy - Language Default`<br>`Baxfendy - Language Switched` |
-
-Percy token types and plugin steps can change over time; follow the current Percy dashboard and plugin prompts if their labels differ.
+1. **Baseline regression:** `npm run test:percy` compares the new build with the latest Approved build on the same branch at each width. Review and approve diffs in Percy.
+2. **Design vs code (Figma):** follow the [official Percy Figma guide](https://www.browserstack.com/docs/percy/visual-testing-workflows/figma/configuration). Use Compare with Figma with a single-frame URL (`?node-id=...`) to avoid Figma API rate limits. Frame widths (1280, 375) and names must match the snapshot names above exactly. Approve the Figma build, then run the tests against it.

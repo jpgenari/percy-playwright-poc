@@ -1,69 +1,26 @@
 const { test } = require("@playwright/test");
-const launchPage = require("../utils/helpers");
-const percySnapshot = require("@percy/playwright");
+const { launchPage, snap, DESKTOP, MOBILE } = require("../utils/helpers");
 
-const url = "https://www.baxfendyhcp.com/";
+// Verified on the live site: there is NO language/locale switcher and no hreflang alternates.
+// The ".languagenavigation" bar only holds links (Prescribing Information, ISI, Patient Site,
+// Stay Informed, Medical Resources, Request A Rep). So each locale is tested by its own URL.
+//
+// TODO (customer): add your country/language URLs below. Only add URLs that really exist.
+// "name" is used in the Percy snapshot name, so keep it stable between runs to keep baselines.
+const LOCALE_URLS = [
+  { name: "en-US", url: "https://www.baxfendyhcp.com/" },
+  // { name: "es-US", url: "https://www.baxfendyhcp.com/es" },
+];
 
-async function clickLanguageSwitcher(page) {
-  const selectors = [
-    'a[class*="language" i]',
-    'button[class*="language" i]',
-    'a[class*="locale" i]',
-    'button[class*="locale" i]',
-    '[class*="languagenavigation" i] a',
-    '[class*="languagenavigation" i] button',
-    'a[aria-label*="language" i]',
-    'button[aria-label*="language" i]',
-  ];
-
-  for (const selector of selectors) {
-    const locator = page.locator(selector);
-    for (let index = 0; index < await locator.count(); index += 1) {
-      const target = locator.nth(index);
-      if (!(await target.isVisible().catch(() => false))) continue;
-
+for (const { name, url } of LOCALE_URLS) {
+  for (const device of [{ name: "desktop", ...DESKTOP }, { name: "mobile", ...MOBILE }]) {
+    test(`Language - ${name} - ${device.name}`, async () => {
+      const { browser, page } = await launchPage(url, { viewport: device.viewport });
       try {
-        await target.click();
-        console.log("Language switcher: clicked.");
-        return true;
-      } catch (error) {
-        console.log(`Language switcher: interaction failed (${error.message}); trying another selector.`);
+        await snap(page, `Baxfendy - Home - ${name}`, device);
+      } finally {
+        await browser.close();
       }
-    }
+    });
   }
-
-  console.log("Language switcher: not found or not visible; continuing.");
-  return false;
 }
-
-test("Baxfendy - language visual snapshots", async () => {
-  const { browser, page } = await launchPage(url);
-
-  try {
-    await percySnapshot(page, "Baxfendy - Language Default");
-
-    const previousState = await page.evaluate(() => ({
-      url: window.location.href,
-      language: document.documentElement.lang,
-    }));
-    const switcherClicked = await clickLanguageSwitcher(page);
-    if (switcherClicked) {
-      await page.waitForLoadState("domcontentloaded", { timeout: 5000 }).catch(() => {});
-      await page.waitForTimeout(500);
-    }
-
-    const currentState = await page.evaluate(() => ({
-      url: window.location.href,
-      language: document.documentElement.lang,
-    }));
-    if (currentState.url === previousState.url && currentState.language === previousState.language) {
-      console.log("Language switcher: no locale change detected; capturing an unchanged fallback snapshot.");
-    } else {
-      console.log(`Language switched to ${currentState.language || currentState.url}.`);
-    }
-
-    await percySnapshot(page, "Baxfendy - Language Switched");
-  } finally {
-    await browser.close();
-  }
-});

@@ -1,8 +1,8 @@
 version: 2
 snapshot:
-  # Single source of truth for responsive widths (max 10 per snapshot):
-  # 375 iOS mobile, 412 Android mobile, 768 tablet, 1280 laptop, 1440 desktop
-  widths: [375, 412, 768, 1280, 1440]
+  # Default widths: mobile 375 and desktop 1280. The specs pass their own width per
+  # snapshot through snap() in utils/helpers.js (desktop [1280], mobile [375]).
+  widths: [375, 1280]
   minHeight: 1024
 discovery:
   networkIdleTimeout: 750
