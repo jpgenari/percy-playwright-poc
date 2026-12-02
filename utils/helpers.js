@@ -14,8 +14,15 @@ const percySnapshot = require("@percy/playwright");
 const STRICT = process.env.STRICT !== "0";
 const HEADED = process.env.HEADED === "1";
 
-const DESKTOP = { viewport: { width: 1280, height: 800 }, widths: [1280] };
-const MOBILE = { viewport: { width: 375, height: 812 }, widths: [375] };
+// Snapshot widths. 1440 matches the Figma frames: a Figma frame only maps to a Percy snapshot
+// when the frame width equals a captured width. Each width is a separate screenshot in Percy usage.
+const DESKTOP_WIDTHS = [1280, 1440];
+const MOBILE_WIDTHS = [375];
+const FIGMA_WIDTH = 1440;
+
+// The desktop browser runs at the Figma width, so interactions (hover dropdown, accordion) match the design.
+const DESKTOP = { viewport: { width: FIGMA_WIDTH, height: 900 }, widths: DESKTOP_WIDTHS };
+const MOBILE = { viewport: { width: 375, height: 812 }, widths: MOBILE_WIDTHS };
 
 // Injected into every Percy snapshot: hides the cookie banner and disables animations.
 const percyCSS = `
@@ -39,7 +46,7 @@ async function acceptCookies(page) {
   console.log("Cookie banner: accepted.");
 }
 
-async function launchPage(url, { viewport = { width: 1280, height: 800 }, locale = "en-GB" } = {}) {
+async function launchPage(url, { viewport = { width: FIGMA_WIDTH, height: 900 }, locale = "en-GB" } = {}) {
   const browser = await chromium.launch({ headless: !HEADED });
   try {
     const context = await browser.newContext({ viewport, locale });
@@ -53,9 +60,16 @@ async function launchPage(url, { viewport = { width: 1280, height: 800 }, locale
   }
 }
 
-// Takes a Percy snapshot with the shared CSS. widths: [1280] for desktop, [375] for mobile.
+// Takes a Percy snapshot with the shared CSS. Pass DESKTOP or MOBILE as the third argument.
+//
+// Desktop widths use Percy's responsive capture: the page is resized to 1280 and then 1440 and the
+// DOM is captured at each width. This is needed because the site's layout really differs between
+// them (CSS breakpoints at 1438/1439/1440 change nav font size 17.8px -> 20px and container widths),
+// and one DOM re-rendered at both widths would not show that. Mobile (one width) needs no resize.
+// Do NOT set "percy.defer-uploads: true" in .percy.yml: the SDK then turns responsive capture off.
 async function snap(page, name, { widths }) {
-  await percySnapshot(page, name, { widths, percyCSS });
+  const responsive = widths.length > 1;
+  await percySnapshot(page, name, { widths, percyCSS, ...(responsive ? { responsiveSnapshotCapture: true } : {}) });
 }
 
 // Clicks the first visible match. Returns true if clicked, false otherwise (and logs why).
@@ -86,4 +100,7 @@ function notTriggered(test, reason) {
   return !STRICT;
 }
 
-module.exports = { launchPage, snap, clickIfVisible, notTriggered, percyCSS, STRICT, DESKTOP, MOBILE };
+module.exports = {
+  launchPage, snap, clickIfVisible, notTriggered, percyCSS, STRICT,
+  DESKTOP, MOBILE, DESKTOP_WIDTHS, MOBILE_WIDTHS, FIGMA_WIDTH,
+};

@@ -1,8 +1,11 @@
 version: 2
 snapshot:
-  # Default widths: mobile 375 and desktop 1280. The specs pass their own width per
-  # snapshot through snap() in utils/helpers.js (desktop [1280], mobile [375]).
-  widths: [375, 1280]
+  # Default widths: mobile 375, desktop 1280 and 1440 (1440 = Figma frames).
+  # The specs pass their own widths per snapshot through snap() in utils/helpers.js
+  # (DESKTOP_WIDTHS, MOBILE_WIDTHS). Each width is a separate screenshot in Percy usage.
+  widths: [375, 1280, 1440]
   minHeight: 1024
 discovery:
   networkIdleTimeout: 750
+# Note: do not enable percy.defer-uploads here. Responsive capture (used by the desktop
+# snapshots) is switched off by the Percy SDK when uploads are deferred.

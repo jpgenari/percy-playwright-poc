@@ -1,5 +1,6 @@
 const { test, expect } = require("@playwright/test");
 const { launchPage, snap, clickIfVisible, notTriggered, DESKTOP, MOBILE } = require("../utils/helpers");
+const MOBILE_WIDTH = MOBILE.viewport.width;
 
 const url = "https://www.baxfendyhcp.com/mechanism-of-action";
 
@@ -37,7 +38,7 @@ test("Navigation - mobile: main menu open", async () => {
     await expect(mobileMenu(page)).toHaveClass(/\bopen\b/);
     await expect(page.getByRole("button", { name: "Close main menu" })).toBeVisible();
     // Menu slides in with a transition; wait until it has its final size.
-    await expect.poll(async () => (await mobileMenu(page).boundingBox()).width).toBe(375);
+    await expect.poll(async () => (await mobileMenu(page).boundingBox()).width).toBe(MOBILE_WIDTH);
     await snap(page, "Baxfendy - Navigation Menu Open", MOBILE);
   } finally {
     await browser.close();
