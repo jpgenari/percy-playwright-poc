@@ -1,0 +1,23 @@
+{
+  "name": "baxfendy-percy-playwright",
+  "version": "1.0.0",
+  "description": "Playwright + Percy visual tests for baxfendyhcp.com",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "playwright test",
+    "test:percy": "percy exec -- playwright test",
+    "test:percy:single": "percy exec -- playwright test tests/01-accordion.spec.js",
+    "lint": "node --check playwright.config.js && node --check utils/helpers.js && for f in tests/*.spec.js; do node --check \"$f\" || exit 1; done"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "@percy/cli": "^1.33.1",
+    "@percy/playwright": "^1.1.3-beta.0",
+    "@playwright/test": "^1.65.2"
+  }
+}
